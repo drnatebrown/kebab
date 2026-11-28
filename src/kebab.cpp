@@ -70,11 +70,13 @@ void process_sequences(kseq_t* seq, uint16_t threads, ProcessFunc process_func) 
             }
 
             process_func(seq_info);
-        }
 
-        if (threads > 1) {
-            free(seq_info.seq_content);
-            free(seq_info.seq_name);
+            if (threads > 1) {
+                free(seq_info.seq_content);
+                free(seq_info.seq_name);
+                seq_info.seq_content = nullptr;
+                seq_info.seq_name = nullptr;
+            }
         }
     }
 }
@@ -266,10 +268,10 @@ struct ScanParams {
     uint16_t top_t = DEFAULT_TOP_T;
     bool sort_fragments = DEFAULT_SORT_FRAGMENTS;
     bool remove_overlaps = DEFAULT_REMOVE_OVERLAPS;
-    bool prefetch = DEFAULT_PREFETCH;
+    ScanMode scan_mode = DEFAULT_SCAN_MODE;
     uint16_t threads = DEFAULT_SCAN_THREADS;
 
-    void validate(bool no_prefetch, bool threads_set) {
+    void validate(bool threads_set) {
         if (output_file.empty()) {
             error_exit("No output file specified");
         }
@@ -286,9 +288,8 @@ struct ScanParams {
                 error_exit("Index file does not exist: " + index_file);
             }
         }
-        if (no_prefetch) {
-            prefetch = false;
-            threads = (threads_set) ? threads : omp_get_max_threads();
+        if (scan_mode != ScanMode::PREFETCH && !threads_set) {
+            threads = omp_get_max_threads();
         }
         if (top_t) {
             if (!sort_fragments) {
@@ -329,7 +330,7 @@ void filter_reads(const ScanParams& params, std::ifstream& index_stream) {
         thread_local static std::vector<kebab::Fragment> fragments;
 
         fragments.clear();
-        fragments = index.scan_read(seq_info.seq_content, seq_info.seq_len, params.min_mem_length, params.remove_overlaps, params.prefetch);
+        fragments = index.scan_read(seq_info.seq_content, seq_info.seq_len, params.min_mem_length, params.remove_overlaps, params.scan_mode);
         
         if (params.sort_fragments) {
             std::sort(fragments.begin(), fragments.end());
@@ -413,9 +414,7 @@ int main(int argc, char** argv) {
     auto scan = app.add_subcommand("scan", "Breaks sequences into fragments using KeBaB index");
 
     ScanParams scan_params;
-    bool no_prefetch = false;
-    bool threads_set = false;
-    scan_params.threads = (DEFAULT_PREFETCH) ? omp_get_num_procs() : omp_get_max_threads();
+    scan_params.threads = (DEFAULT_SCAN_MODE == ScanMode::PREFETCH) ? omp_get_num_procs() : omp_get_max_threads();
 
     scan->add_option("fasta", scan_params.fasta_file, "Patterns FASTA file")->required();
     scan->add_option("-i,--index", scan_params.index_file, "KeBaB index file")->required();
@@ -430,9 +429,13 @@ int main(int argc, char** argv) {
     scan->add_option("-t,--threads", scan_params.threads, "Number of threads to use")
         ->default_val(scan_params.threads)
         ->check(CLI::PositiveNumber);
-    scan->add_flag("--no-prefetch", no_prefetch, "Don't prefetch k-mers to avoid latency");
-
-    threads_set = (scan->count("--threads") > 0);
+    scan->add_option("--scan-mode", scan_params.scan_mode, "How to scan reads against the index")
+        ->default_val(DEFAULT_SCAN_MODE)
+        ->transform(CLI::CheckedTransformer(std::map<std::string, ScanMode>{
+            {"prefetch", ScanMode::PREFETCH},
+            {"skip", ScanMode::SKIP},
+            {"linear", ScanMode::LINEAR}
+        }));
 
     try {
         app.parse(argc, argv);
@@ -443,7 +446,7 @@ int main(int argc, char** argv) {
             build_index(build_params);
         }
         if (scan->parsed()) {
-            scan_params.validate(no_prefetch, threads_set);
+            scan_params.validate(scan->count("--threads") > 0);
             omp_set_num_threads(scan_params.threads);
             scan_reads(scan_params);
         }

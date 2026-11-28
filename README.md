@@ -59,9 +59,12 @@ Options:
   -r,--remove-overlaps        Merge overlapping fragments
   -t,--threads UINT:POSITIVE [8] 
                               Number of threads to use
-  --no-prefetch               Don't prefetch k-mers to avoid latency
+  --scan-mode ENUM:value in {linear->0,prefetch->1,skip->2} OR {0,1,2} [1]
+                              How to scan reads against the index
 ```
 To ensure fragments support early stopping (e.g., top t-MEMs), use -s and **do not use** -r.
+
+The `skip` scan mode first checks each candidate L-mer from right to left and skips ahead on absent k-mer.
 ## Example Usage
 ### Using KeBaB
 ```

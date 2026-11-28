@@ -157,6 +157,29 @@ bool NtHash<T>::roll() noexcept {
 }
 
 template<typename T>
+void NtHash<T>::set_position(size_t new_pos) noexcept {
+    pos = new_pos;
+    hash_val = 0;
+    for (size_t i = 0; i < k; ++i)
+        hash_val ^= rol(NtMap<T>::map[static_cast<uint8_t>(seq[pos + i])], k - i - 1);
+    if (rev_comp) {
+        hash_val_rc = 0;
+        for (size_t i = 0; i < k; ++i)
+            hash_val_rc ^= rol(NtMap<T>::map_rc[static_cast<uint8_t>(seq[pos + i])], i);
+    }
+}
+
+template<typename T>
+void NtHash<T>::unsafe_roll_back() noexcept {
+    const uint8_t left = static_cast<uint8_t>(seq[pos - 1]);
+    const uint8_t right = static_cast<uint8_t>(seq[pos + k - 1]);
+    hash_val = ror(hash_val ^ NtMap<T>::map[right], 1) ^ ror(rol_k_map[left], 1);
+    if (rev_comp)
+        hash_val_rc = rol(hash_val_rc, 1) ^ NtMap<T>::map_rc[left] ^ rol_k_map_rc[right];
+    --pos;
+}
+
+template<typename T>
 void NtHash<T>::unsafe_roll() noexcept {
     uint8_t outgoing = static_cast<uint8_t>(seq[pos]);
     uint8_t incoming = static_cast<uint8_t>(seq[pos + k]);

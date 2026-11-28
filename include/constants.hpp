@@ -42,12 +42,16 @@ static constexpr uint16_t DEFAULT_BUILD_THREADS = 8; // overridden by call to om
 static constexpr FilterSizeMode DEFAULT_FILTER_SIZE_MODE = FilterSizeMode::PREVIOUS_POWER_OF_TWO;
 
 // SCAN
+enum class ScanMode {
+    LINEAR,
+    PREFETCH,
+    SKIP
+};
+static constexpr ScanMode DEFAULT_SCAN_MODE = ScanMode::PREFETCH;
 static constexpr uint64_t DEFAULT_MIN_MEM_LENGTH = 25;
 static constexpr uint16_t DEFAULT_TOP_T = 0; // 0 means no top-t filtering
 static constexpr bool DEFAULT_SORT_FRAGMENTS = false;
 static constexpr bool DEFAULT_REMOVE_OVERLAPS = false;
-static constexpr bool DEFAULT_PREFETCH = false;
-static constexpr bool DEFAULT_SKIP = true;
 static constexpr uint16_t DEFAULT_SCAN_THREADS = 8; // overridden by call to omp_get_max_threads()
 
 #endif

@@ -18,6 +18,8 @@ public:
     NtHash() noexcept : k(0), rev_comp(DEFAULT_REVERSE_COMPLEMENT), seq(nullptr), len(0), pos(0), hash_val(0), hash_val_rc(0) {}
 
     void set_sequence(const char* seq, size_t len) noexcept;
+    // Recompute the hash at a valid k-mer position in the current sequence.
+    void set_position(size_t new_pos) noexcept;
 
     [[nodiscard]] size_t get_k() const noexcept { return k; }
     [[nodiscard]] size_t get_pos() const noexcept { return pos; }
@@ -27,6 +29,8 @@ public:
 
     [[nodiscard]] bool roll() noexcept;
     void unsafe_roll() noexcept;
+    // Move one k-mer left; caller must ensure get_pos() > 0.
+    void unsafe_roll_back() noexcept;
     [[nodiscard]] T hash() const noexcept { return hash_val; }
     [[nodiscard]] T hash_rc() const noexcept { return hash_val_rc; }
     [[nodiscard]] T hash_canonical() const noexcept { return rev_comp ? std::min(hash_val, hash_val_rc) : hash_val; }
