@@ -1,7 +1,7 @@
 #ifndef CONSTANTS_HPP
 #define CONSTANTS_HPP
 // VERSION
-static constexpr const char* VERSION = "1.0.1";
+static constexpr const char* VERSION = "1.1.0";
 // First four bytes of a .kbb file. Little-endian bytes are "KBB1".
 // Older files start with the filter-size mode, whose values are 0, 1, or 2.
 static constexpr uint32_t KEBAB_INDEX_MAGIC = 0x3142424Bu;
