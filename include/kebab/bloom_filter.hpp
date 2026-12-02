@@ -19,6 +19,26 @@ namespace {
 
 // Supports at most 32 hash functions
 constexpr uint64_t SEEDS[] = {          
+    0x153C67147CEBD9C1, 0xE9E9221977E2486F,
+    0xBD2A5DE364F86CED, 0xF53E63242C7C96CB,
+    0xEA71F713607B8025, 0xDA1DC2E81860AC93,
+    0x700FC578B9B89EFD, 0x7ED09A9433D0F543,
+    0xED43BDEDBCF69433, 0x1D322B028A861DAB,
+    0x6E8CDB8F04EE5FFD, 0xEC53221EFD3A5C53,
+    0x01EE14F09892D967, 0xD6382ACCCBCF0421,
+    0xD448F78598D09FBF, 0x922AA2623D2BF77B,
+    0x4AF98D70BD02F4D9, 0xBE9A532696D539D9,
+    0x57CB1CF8FA6F105D, 0x4347990C105CF57D,
+    0xD5E6B9B31C51D5D7, 0x2196C4CF3D467371,
+    0x78BD99C62BA864CD, 0x0B747BD60B9F2FB5,
+    0xE636A63B15DC2C61, 0xE3D4C1379D7C2FF1,
+    0x2B5C7FAF45C1B371, 0xFE0247B305095329,
+    0xE4F3205AADABEA31, 0xD631A450CF4BA7BB,
+    0x7E0034EEC6C9E611, 0xCAF71C56BB5D4B4D
+};
+
+// Seeds from before the even-multiplier fix. Seed 0 is unchanged.
+constexpr uint64_t OLD_SEEDS[] = {
     0x153C67147CEBD9C1, 0xE9E9221977E2486E,
     0xBD2A5DE364F86CEC, 0xF53E63242C7C96CA,
     0xEA71F713607B8025, 0xDA1DC2E81860AC93,
@@ -68,7 +88,7 @@ struct PrefetchInfo {
 template<typename Hash = MultiplyShift>
 class BloomFilter {
 public:
-    BloomFilter() : num_elements(0), error_rate(0), bits(0), set_bits(0), filter(), num_hashes(0), hash() {}
+    BloomFilter() : num_elements(0), error_rate(0), bits(0), set_bits(0), filter(), num_hashes(0), hash(), seeds(SEEDS) {}
 
     BloomFilter(size_t elements, double error_rate = DEFAULT_FP_RATE, size_t num_hashes = DEFAULT_HASH_FUNCS, FilterSizeMode filter_size_mode = DEFAULT_FILTER_SIZE_MODE) {
         init(elements, error_rate, num_hashes, filter_size_mode);
@@ -76,7 +96,7 @@ public:
 
     void add(uint64_t val) {
         for (size_t i = 0; i < num_hashes; ++i) {
-            uint64_t hash_val = hash(val, SEEDS[i]);
+            uint64_t hash_val = hash(val, seeds[i]);
             word_t* word = get_word(hash_val);
             word_t bit_mask = get_bit_mask(hash_val);
 
@@ -96,7 +116,7 @@ public:
 
     bool contains(uint64_t val) const {
         for (size_t i = 0; i < num_hashes; ++i) {
-            uint64_t hash_val = hash(val, SEEDS[i]);
+            uint64_t hash_val = hash(val, seeds[i]);
             word_t word = get_word(hash_val);
             word_t bit_mask = get_bit_mask(hash_val);
 
@@ -110,7 +130,7 @@ public:
     void prefetch_words(uint64_t val, PrefetchInfo& info) {
         // Compute hash values, store words for later access, and issue prefetches all in one loop
         for (size_t i = 0; i < num_hashes; ++i) {
-            info.hash_vals[i] = hash(val, SEEDS[i]);
+            info.hash_vals[i] = hash(val, seeds[i]);
             info.words[i] = get_word_fetch(info.hash_vals[i]);
             L1_PREFETCH(info.words[i]);
         }
@@ -128,6 +148,10 @@ public:
 
     size_t get_num_hashes() const {
         return num_hashes;
+    }
+
+    void use_seeds(const uint64_t* next_seeds) {
+        seeds = next_seeds;
     }
 
     std::string get_stats() const {
@@ -170,6 +194,7 @@ private:
 
     size_t num_hashes;
     Hash hash;
+    const uint64_t* seeds;
 
     void init(size_t elements, double error_rate, size_t num_hashes, FilterSizeMode filter_size_mode) {
         num_elements = elements;
@@ -201,6 +226,7 @@ private:
 
         this->num_hashes = (num_hashes == 0) ? optimal_hashes(error_rate) : num_hashes;
         hash = Hash(bits);
+        seeds = SEEDS;
         validate_num_hashes();
     }
 

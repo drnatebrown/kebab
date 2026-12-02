@@ -46,7 +46,7 @@ template<typename ProcessFunc>
 void process_sequences(kseq_t* seq, uint16_t threads, ProcessFunc process_func) {
     #pragma omp parallel
     {
-        SeqInfo seq_info;
+        SeqInfo seq_info{};
         while (true) {
             #pragma omp critical(read_seq)
             {
@@ -70,11 +70,13 @@ void process_sequences(kseq_t* seq, uint16_t threads, ProcessFunc process_func) 
             }
 
             process_func(seq_info);
-        }
 
-        if (threads > 1) {
-            free(seq_info.seq_content);
-            free(seq_info.seq_name);
+            if (threads > 1) {
+                free(seq_info.seq_content);
+                free(seq_info.seq_name);
+                seq_info.seq_content = nullptr;
+                seq_info.seq_name = nullptr;
+            }
         }
     }
 }
@@ -237,6 +239,8 @@ void populate_index(const BuildParams& params) {
     std::cerr << index.get_stats() << std::endl;
 
     std::ofstream out(params.output_prefix + KEBAB_FILE_SUFFIX);
+    const uint32_t magic = KEBAB_INDEX_MAGIC;
+    out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     save_options(out, params);
     index.save(out);
 }
@@ -266,10 +270,10 @@ struct ScanParams {
     uint16_t top_t = DEFAULT_TOP_T;
     bool sort_fragments = DEFAULT_SORT_FRAGMENTS;
     bool remove_overlaps = DEFAULT_REMOVE_OVERLAPS;
-    bool prefetch = DEFAULT_PREFETCH;
+    ScanMode scan_mode = DEFAULT_SCAN_MODE;
     uint16_t threads = DEFAULT_SCAN_THREADS;
 
-    void validate(bool no_prefetch, bool threads_set) {
+    void validate(bool threads_set) {
         if (output_file.empty()) {
             error_exit("No output file specified");
         }
@@ -286,9 +290,8 @@ struct ScanParams {
                 error_exit("Index file does not exist: " + index_file);
             }
         }
-        if (no_prefetch) {
-            prefetch = false;
-            threads = (threads_set) ? threads : omp_get_max_threads();
+        if (scan_mode != ScanMode::PREFETCH && !threads_set) {
+            threads = omp_get_max_threads();
         }
         if (top_t) {
             if (!sort_fragments) {
@@ -307,8 +310,14 @@ struct ScanParams {
 };
 
 template<typename Index>
-void filter_reads(const ScanParams& params, std::ifstream& index_stream) {
+void filter_reads(const ScanParams& params, std::ifstream& index_stream, bool legacy) {
     Index index(index_stream);
+    if (legacy) {
+        index.use_seeds(OLD_SEEDS);
+        if (index.get_num_hashes() > 1) {
+            warning("Index uses the old even hash seeds. Its output matches this file, but those seeds are biased; rebuild the index.");
+        }
+    }
     if (params.min_mem_length <= index.get_k()) {
         error_exit("min_mem_length (" + std::to_string(params.min_mem_length) + ") must be greater than k (" + std::to_string(index.get_k()) + ")");
     }
@@ -329,7 +338,7 @@ void filter_reads(const ScanParams& params, std::ifstream& index_stream) {
         thread_local static std::vector<kebab::Fragment> fragments;
 
         fragments.clear();
-        fragments = index.scan_read(seq_info.seq_content, seq_info.seq_len, params.min_mem_length, params.remove_overlaps, params.prefetch);
+        fragments = index.scan_read(seq_info.seq_content, seq_info.seq_len, params.min_mem_length, params.remove_overlaps, params.scan_mode);
         
         if (params.sort_fragments) {
             std::sort(fragments.begin(), fragments.end());
@@ -357,14 +366,22 @@ void filter_reads(const ScanParams& params, std::ifstream& index_stream) {
 
 void scan_reads(const ScanParams& params) {
     std::ifstream index_stream(params.index_file);
-    
+
+    uint32_t magic = 0;
+    index_stream.read(reinterpret_cast<char*>(&magic), sizeof(magic));
+    const bool legacy = magic != KEBAB_INDEX_MAGIC;
+    if (legacy) {
+        index_stream.clear();
+        index_stream.seekg(0);
+    }
+
     SavedOptions options;
     load_options(index_stream, options);
-    
+
     if (use_shift_filter(options.filter_size_mode)) {
-        filter_reads<kebab::KebabIndex<kebab::ShiftFilter>>(params, index_stream);
+        filter_reads<kebab::KebabIndex<kebab::ShiftFilter>>(params, index_stream, legacy);
     } else {
-        filter_reads<kebab::KebabIndex<kebab::ModFilter>>(params, index_stream);
+        filter_reads<kebab::KebabIndex<kebab::ModFilter>>(params, index_stream, legacy);
     }
 }
 
@@ -413,9 +430,7 @@ int main(int argc, char** argv) {
     auto scan = app.add_subcommand("scan", "Breaks sequences into fragments using KeBaB index");
 
     ScanParams scan_params;
-    bool no_prefetch = false;
-    bool threads_set = false;
-    scan_params.threads = (DEFAULT_PREFETCH) ? omp_get_num_procs() : omp_get_max_threads();
+    scan_params.threads = (DEFAULT_SCAN_MODE == ScanMode::PREFETCH) ? omp_get_num_procs() : omp_get_max_threads();
 
     scan->add_option("fasta", scan_params.fasta_file, "Patterns FASTA file")->required();
     scan->add_option("-i,--index", scan_params.index_file, "KeBaB index file")->required();
@@ -430,9 +445,13 @@ int main(int argc, char** argv) {
     scan->add_option("-t,--threads", scan_params.threads, "Number of threads to use")
         ->default_val(scan_params.threads)
         ->check(CLI::PositiveNumber);
-    scan->add_flag("--no-prefetch", no_prefetch, "Don't prefetch k-mers to avoid latency");
-
-    threads_set = (scan->count("--threads") > 0);
+    scan->add_option("--scan-mode", scan_params.scan_mode, "How to scan reads against the index")
+        ->default_val(DEFAULT_SCAN_MODE)
+        ->transform(CLI::CheckedTransformer(std::map<std::string, ScanMode>{
+            {"prefetch", ScanMode::PREFETCH},
+            {"skip", ScanMode::SKIP},
+            {"linear", ScanMode::LINEAR}
+        }));
 
     try {
         app.parse(argc, argv);
@@ -443,7 +462,7 @@ int main(int argc, char** argv) {
             build_index(build_params);
         }
         if (scan->parsed()) {
-            scan_params.validate(no_prefetch, threads_set);
+            scan_params.validate(scan->count("--threads") > 0);
             omp_set_num_threads(scan_params.threads);
             scan_reads(scan_params);
         }
