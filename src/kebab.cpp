@@ -239,6 +239,8 @@ void populate_index(const BuildParams& params) {
     std::cerr << index.get_stats() << std::endl;
 
     std::ofstream out(params.output_prefix + KEBAB_FILE_SUFFIX);
+    const uint32_t magic = KEBAB_INDEX_MAGIC;
+    out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     save_options(out, params);
     index.save(out);
 }
@@ -308,8 +310,14 @@ struct ScanParams {
 };
 
 template<typename Index>
-void filter_reads(const ScanParams& params, std::ifstream& index_stream) {
+void filter_reads(const ScanParams& params, std::ifstream& index_stream, bool legacy) {
     Index index(index_stream);
+    if (legacy) {
+        index.use_seeds(OLD_SEEDS);
+        if (index.get_num_hashes() > 1) {
+            warning("Index uses the old even hash seeds. Its output matches this file, but those seeds are biased; rebuild the index.");
+        }
+    }
     if (params.min_mem_length <= index.get_k()) {
         error_exit("min_mem_length (" + std::to_string(params.min_mem_length) + ") must be greater than k (" + std::to_string(index.get_k()) + ")");
     }
@@ -358,14 +366,22 @@ void filter_reads(const ScanParams& params, std::ifstream& index_stream) {
 
 void scan_reads(const ScanParams& params) {
     std::ifstream index_stream(params.index_file);
-    
+
+    uint32_t magic = 0;
+    index_stream.read(reinterpret_cast<char*>(&magic), sizeof(magic));
+    const bool legacy = magic != KEBAB_INDEX_MAGIC;
+    if (legacy) {
+        index_stream.clear();
+        index_stream.seekg(0);
+    }
+
     SavedOptions options;
     load_options(index_stream, options);
-    
+
     if (use_shift_filter(options.filter_size_mode)) {
-        filter_reads<kebab::KebabIndex<kebab::ShiftFilter>>(params, index_stream);
+        filter_reads<kebab::KebabIndex<kebab::ShiftFilter>>(params, index_stream, legacy);
     } else {
-        filter_reads<kebab::KebabIndex<kebab::ModFilter>>(params, index_stream);
+        filter_reads<kebab::KebabIndex<kebab::ModFilter>>(params, index_stream, legacy);
     }
 }
 

@@ -160,11 +160,14 @@ template<typename T>
 void NtHash<T>::set_position(size_t new_pos) noexcept {
     pos = new_pos;
     hash_val = 0;
-    for (size_t i = 0; i < k; ++i)
+    // Same split as set_sequence: rol by 0 is a 64-bit shift, which is undefined.
+    for (size_t i = 0; i < k - 1; ++i)
         hash_val ^= rol(NtMap<T>::map[static_cast<uint8_t>(seq[pos + i])], k - i - 1);
+    hash_val ^= NtMap<T>::map[static_cast<uint8_t>(seq[pos + k - 1])];
     if (rev_comp) {
         hash_val_rc = 0;
-        for (size_t i = 0; i < k; ++i)
+        hash_val_rc ^= NtMap<T>::map_rc[static_cast<uint8_t>(seq[pos])];
+        for (size_t i = 1; i < k; ++i)
             hash_val_rc ^= rol(NtMap<T>::map_rc[static_cast<uint8_t>(seq[pos + i])], i);
     }
 }

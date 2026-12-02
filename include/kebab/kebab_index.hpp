@@ -31,6 +31,8 @@ public:
     explicit KebabIndex(std::istream& in);
 
     size_t get_k() const { return k; }
+    size_t get_num_hashes() const { return bf.get_num_hashes(); }
+    void use_seeds(const uint64_t* seeds) { bf.use_seeds(seeds); }
 
     void add_sequence(const char* seq, size_t len);
     std::vector<Fragment> scan_read(const char* seq, size_t len, uint64_t min_mem_length, bool remove_overlaps = DEFAULT_REMOVE_OVERLAPS, ScanMode scan_mode = DEFAULT_SCAN_MODE);
